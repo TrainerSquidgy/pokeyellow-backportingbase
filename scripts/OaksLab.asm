@@ -1036,11 +1036,19 @@ OaksLabPlayerReceivedMonText:
 	ld [wCurEnemyLevel], a
 	ld a, 1
 	ld [wIsAStarter], a
-	ld a, [wStarterPokemon]
-	and a
-	jr nz, .NotPikachu2
 	ld a, STARTER_PIKACHU
-.NotPikachu2
+	ld [wPokedexNum], a
+	ld [wCurPartySpecies], a
+	call AddPartyMon
+	ld a, BULBASAUR
+	ld [wPokedexNum], a
+	ld [wCurPartySpecies], a
+	call AddPartyMon
+	ld a, SQUIRTLE
+	ld [wPokedexNum], a
+	ld [wCurPartySpecies], a
+	call AddPartyMon
+	ld a, CHARMANDER
 	ld [wPokedexNum], a
 	ld [wCurPartySpecies], a
 	call AddPartyMon
