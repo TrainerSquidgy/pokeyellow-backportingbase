@@ -325,6 +325,9 @@ Evolution_ReloadTilesetTilePatterns:
 	jp ReloadTilesetTilePatterns
 
 LearnMoveFromLevelUp:
+	ld a, [wMonDataLocation]
+	and a ; PLAYER_PARTY_DATA
+	ret z
 	ld a, [wPokedexNum] ; species
 	ld [wCurPartySpecies], a
 	call GetMonLearnset
@@ -632,5 +635,332 @@ GetMonLearnset:
 	and a ; have we reached the end of the evolution data?
 	jr nz, .skipEvolutionDataLoop ; if not, jump back up
 	ret
+
+FourMovesChallengeStarterTutor::
+	xor a
+	ld [wWhichPokemon], a
+	ld a, [wPartySpecies]
+	ld [wCurPartySpecies], a
+	ld [wPokedexNum], a
+	ld hl, wPartyMon1Moves
+	ld b, NUM_MOVES
+	call FourMovesChallenge_ClearBytes
+	ld hl, wPartyMon1PP
+	ld b, NUM_MOVES
+	call FourMovesChallenge_ClearBytes
+	ld hl, FourMovesChallengeIntroText
+	call PrintText
+.chooseMoveLoop
+	call FourMovesChallenge_CountMoves
+	cp NUM_MOVES
+	jr z, .done
+	call FourMovesChallenge_BuildMoveList
+	ld a, [wSerialPartyMonsPatchList]
+	and a
+	jr z, .done
+	call FourMovesChallenge_MoveMenu
+	jr c, .canceled
+	ld [wMoveNum], a
+	ld [wNamedObjectIndex], a
+	call GetMoveName
+	call CopyToStringBuffer
+	xor a
+	ld [wWhichPokemon], a
+	predef LearnMove
+	jr .chooseMoveLoop
+.canceled
+	ld hl, FourMovesChallengeNeedFourText
+	call PrintText
+	jr .chooseMoveLoop
+.done
+	ld hl, FourMovesChallengeDoneText
+	jp PrintText
+
+FourMovesChallenge_MoveMenu:
+	ld a, [wUpdateSpritesEnabled]
+	push af
+	ld a, $ff
+	ld [wUpdateSpritesEnabled], a
+	call HideSprites
+	xor a
+	ld [wListScrollOffset], a
+	ld [wCurrentMenuItem], a
+	ld [wLastMenuItem], a
+	call FourMovesChallenge_SetMoveMenuVars
+	call FourMovesChallenge_PrintMoveMenu
+.loop
+	call FourMovesChallenge_SetMoveMenuVars
+	ld a, [wCurrentMenuItem]
+	ld [wEvoDataBuffer + 3], a
+	call HandleMenuInput
+	bit BIT_A_BUTTON, a
+	jr nz, .chooseMove
+	bit BIT_B_BUTTON, a
+	jr nz, .cancel
+	bit BIT_D_DOWN, a
+	jr nz, .down
+	bit BIT_D_UP, a
+	jr nz, .up
+	jr .loop
+.down
+	ld a, [wEvoDataBuffer + 3]
+	ld b, a
+	ld a, [wMaxMenuItem]
+	cp b
+	jr nz, .loop
+	ld a, [wListScrollOffset]
+	add 4
+	ld b, a
+	ld a, [wSerialPartyMonsPatchList]
+	cp b
+	jr c, .loop
+	jr z, .loop
+	ld hl, wListScrollOffset
+	inc [hl]
+	call FourMovesChallenge_SetMoveMenuVars
+	call FourMovesChallenge_PrintMoveMenu
+	jr .loop
+.up
+	ld a, [wEvoDataBuffer + 3]
+	and a
+	jr nz, .loop
+	ld hl, wListScrollOffset
+	ld a, [hl]
+	and a
+	jr z, .loop
+	dec [hl]
+	call FourMovesChallenge_SetMoveMenuVars
+	call FourMovesChallenge_PrintMoveMenu
+	jr .loop
+.chooseMove
+	ld a, [wListScrollOffset]
+	ld c, a
+	ld a, [wCurrentMenuItem]
+	add c
+	ld c, a
+	ld b, 0
+	ld hl, wSerialPartyMonsPatchList + 1
+	add hl, bc
+	ld a, [hl]
+	ld b, a
+	pop af
+	ld [wUpdateSpritesEnabled], a
+	ld a, b
+	and a
+	ret
+.cancel
+	pop af
+	ld [wUpdateSpritesEnabled], a
+	scf
+	ret
+
+FourMovesChallenge_SetMoveMenuVars:
+	ld a, [wSerialPartyMonsPatchList]
+	ld b, a
+	ld a, [wListScrollOffset]
+	ld c, a
+	ld a, b
+	sub c
+	cp 4
+	jr c, .lessThanFourVisible
+	ld a, 3
+	jr .gotMaxMenuItem
+.lessThanFourVisible
+	dec a
+.gotMaxMenuItem
+	ld [wMaxMenuItem], a
+	ld b, a
+	ld a, [wCurrentMenuItem]
+	cp b
+	jr c, .storeMenuVars
+	jr z, .storeMenuVars
+	ld a, b
+	ld [wCurrentMenuItem], a
+.storeMenuVars
+	ld hl, wTopMenuItemY
+	ld a, 4
+	ld [hli], a
+	ld a, 5
+	ld [hli], a
+	inc hl
+	ld a, " "
+	ld [hli], a ; wTileBehindCursor
+	ld a, [wMaxMenuItem]
+	ld [hli], a
+	ld a, A_BUTTON | B_BUTTON | D_UP | D_DOWN
+	ld [hli], a
+	ld a, 1
+	ld [wMenuWatchMovingOutOfBounds], a
+	ret
+
+FourMovesChallenge_PrintMoveMenu:
+	xor a
+	ldh [hAutoBGTransferEnabled], a
+	hlcoord 4, 2
+	lb bc, 8, 14
+	call TextBoxBorder
+	hlcoord 5, 3
+	lb bc, 8, 14
+	call ClearScreenArea
+	ld a, [wListScrollOffset]
+	ld c, a
+	ld b, 0
+	ld hl, wSerialPartyMonsPatchList + 1
+	add hl, bc
+	ld d, h
+	ld e, l
+	hlcoord 6, 4
+	ld b, 4
+.loop
+	ld a, [de]
+	cp $ff
+	jr z, .done
+	ld [wNamedObjectIndex], a
+	push bc
+	push de
+	push hl
+	call GetMoveName
+	pop hl
+	call PlaceString
+	pop de
+	pop bc
+	inc de
+	push bc
+	ld bc, 2 * SCREEN_WIDTH
+	add hl, bc
+	pop bc
+	dec b
+	jr nz, .loop
+.done
+	ld a, 1
+	ldh [hAutoBGTransferEnabled], a
+	ret
+
+FourMovesChallenge_BuildMoveList:
+	ld hl, wSerialPartyMonsPatchList
+	xor a
+	ld [hli], a
+	dec a
+	ld [hl], a
+	ld a, [wCurPartySpecies]
+	call GetMonLearnset
+.levelUpLoop
+	ld a, [hli]
+	and a
+	jr z, .tmMoves
+	ld a, [hli]
+	push hl
+	call FourMovesChallenge_AddMoveToList
+	pop hl
+	jr .levelUpLoop
+.tmMoves
+	ld a, 1
+	ld [wEvoDataBuffer + 2], a
+.tmLoop
+	ld a, [wEvoDataBuffer + 2]
+	cp NUM_TM_HM + 1
+	ret z
+	ld [wTempTMHM], a
+	predef TMToMove
+	ld a, [wTempTMHM]
+	ld [wMoveNum], a
+	predef CanLearnTM
+	ld a, c
+	and a
+	jr z, .nextTM
+	ld a, [wTempTMHM]
+	call FourMovesChallenge_AddMoveToList
+.nextTM
+	ld hl, wEvoDataBuffer + 2
+	inc [hl]
+	jr .tmLoop
+
+FourMovesChallenge_ClearBytes:
+	xor a
+.loop
+	ld [hli], a
+	dec b
+	jr nz, .loop
+	ret
+
+FourMovesChallenge_AddMoveToList:
+	and a
+	ret z
+	ld d, a
+	call FourMovesChallenge_AlreadyKnowsMove
+	ret c
+	call FourMovesChallenge_MoveAlreadyInList
+	ret c
+	ld hl, wSerialPartyMonsPatchList
+	ld a, [hl]
+	ld c, a
+	inc [hl]
+	ld b, 0
+	ld hl, wSerialPartyMonsPatchList + 1
+	add hl, bc
+	ld [hl], d
+	inc hl
+	ld [hl], $ff
+	ret
+
+FourMovesChallenge_AlreadyKnowsMove:
+	ld hl, wPartyMon1Moves
+	ld b, NUM_MOVES
+.loop
+	ld a, [hli]
+	cp d
+	jr z, .known
+	dec b
+	jr nz, .loop
+	and a
+	ret
+.known
+	scf
+	ret
+
+FourMovesChallenge_MoveAlreadyInList:
+	ld a, [wSerialPartyMonsPatchList]
+	and a
+	ret z
+	ld b, a
+	ld hl, wSerialPartyMonsPatchList + 1
+.loop
+	ld a, [hli]
+	cp d
+	jr z, .known
+	dec b
+	jr nz, .loop
+	and a
+	ret
+.known
+	scf
+	ret
+
+FourMovesChallenge_CountMoves:
+	ld hl, wPartyMon1Moves
+	ld b, NUM_MOVES
+	ld c, 0
+.loop
+	ld a, [hli]
+	and a
+	jr z, .next
+	inc c
+.next
+	dec b
+	jr nz, .loop
+	ld a, c
+	ret
+
+FourMovesChallengeIntroText:
+	text_far _FourMovesChallengeIntroText
+	text_end
+
+FourMovesChallengeNeedFourText:
+	text_far _FourMovesChallengeNeedFourText
+	text_end
+
+FourMovesChallengeDoneText:
+	text_far _FourMovesChallengeDoneText
+	text_end
 
 INCLUDE "data/pokemon/evos_moves.asm"

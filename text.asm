@@ -241,6 +241,7 @@ INCLUDE "data/text/text_7.asm"
 SECTION "Text 8", ROMX
 
 INCLUDE "data/text/text_8.asm"
+INCLUDE "text/FourMovesChallenge.asm"
 
 INCLUDE "text/PalletTown.asm"
 INCLUDE "text/ViridianCity.asm"

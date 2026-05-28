@@ -2432,142 +2432,294 @@ UnusableItem:
 	jp ItemUseNotTime
 
 ItemUseTMHM:
+	call FieldMoveMachineItemToMove
+	jp c, ItemUseFieldMoveMachine
+	ld hl, FourMovesChallengeNoMachineText
+	jp ItemUseFailed
+
+FieldMoveMachineItemToMove:
+	ld a, [wCurItem]
+	cp HM_CUT
+	jr z, .cut
+	cp HM_FLY
+	jr z, .fly
+	cp HM_SURF
+	jr z, .surf
+	cp HM_STRENGTH
+	jr z, .strength
+	cp HM_FLASH
+	jr z, .flash
+	cp TM_DIG
+	jr z, .dig
+	cp TM_TELEPORT
+	jr z, .teleport
+	cp TM_SOFTBOILED
+	jr z, .softboiled
+	and a
+	ret
+.cut
+	ld a, CUT
+	scf
+	ret
+.fly
+	ld a, FLY
+	scf
+	ret
+.surf
+	ld a, SURF
+	scf
+	ret
+.strength
+	ld a, STRENGTH
+	scf
+	ret
+.flash
+	ld a, FLASH
+	scf
+	ret
+.dig
+	ld a, DIG
+	scf
+	ret
+.teleport
+	ld a, TELEPORT
+	scf
+	ret
+.softboiled
+	ld a, SOFTBOILED
+	scf
+	ret
+
+ItemUseFieldMoveMachine:
+	ld [wMoveNum], a
 	ld a, [wIsInBattle]
 	and a
 	jp nz, ItemUseNotTime
-	ld a, [wCurItem]
-	sub TM01 ; underflows below 0 for HM items (before TM items)
-	push af
-	jr nc, .skipAdding
-	add NUM_TMS + NUM_HMS ; adjust HM IDs to come after TM IDs
-.skipAdding
-	inc a
-	ld [wTempTMHM], a
-	predef TMToMove ; get move ID from TM/HM ID
-	ld a, [wTempTMHM]
-	ld [wMoveNum], a
-	call GetMoveName
-	call CopyToStringBuffer
-	pop af
-	ld hl, BootedUpTMText
-	jr nc, .printBootedUpMachineText
-	ld hl, BootedUpHMText
-.printBootedUpMachineText
-	call PrintText
-	ld hl, TeachMachineMoveText
-	call PrintText
-	hlcoord 14, 7
-	lb bc, 8, 15
-	ld a, TWO_OPTION_MENU
-	ld [wTextBoxID], a
-	call DisplayTextBoxID ; yes/no menu
-	ld a, [wCurrentMenuItem]
+	call FieldMoveItemLoadFirstPartyMon
+	ret c
+	ld a, [wMoveNum]
+	cp CUT
+	jp z, FieldMoveItemCut
+	cp FLY
+	jp z, FieldMoveItemFly
+	cp SURF
+	jp z, FieldMoveItemSurf
+	cp STRENGTH
+	jp z, FieldMoveItemStrength
+	cp FLASH
+	jp z, FieldMoveItemFlash
+	cp DIG
+	jp z, FieldMoveItemDig
+	cp TELEPORT
+	jp z, FieldMoveItemTeleport
+	cp SOFTBOILED
+	jp z, FieldMoveItemSoftboiled
+	jp ItemUseNoEffect
+
+FieldMoveItemLoadFirstPartyMon:
+	ld a, [wPartyCount]
 	and a
-	jr z, .useMachine
-	ld a, 2
-	ld [wActionResultOrTookBattleTurn], a ; item not used
+	jr z, .noPokemon
+	xor a
+	ld [wWhichPokemon], a
+	ld a, [wPartySpecies]
+	ld [wCurPartySpecies], a
+	and a
+	ret
+.noPokemon
+	call Func_e4bf
+	scf
 	ret
 
-.useMachine
-	ld a, [wWhichPokemon]
-	push af
+FieldMoveItemCheckBadge:
+	ld a, [wObtainedBadges]
+	and b
+	ret nz
+	ld hl, FieldMoveItemNewBadgeRequiredText
+	call PrintText
+	xor a
+	ld [wActionResultOrTookBattleTurn], a
+	scf
+	ret
+
+FieldMoveItemCut:
+	ld b, 1 << BIT_CASCADEBADGE
+	call FieldMoveItemCheckBadge
+	ret c
+	predef UsedCut
+	ret
+
+FieldMoveItemFly:
+	ld b, 1 << BIT_THUNDERBADGE
+	call FieldMoveItemCheckBadge
+	ret c
+	call CheckIfInOutsideMap
+	jr z, .canFly
+	ld hl, FieldMoveItemCannotFlyHereText
+	jp ItemUseFailed
+.canFly
+	call ChooseFlyDestination
+	ld a, [wStatusFlags6]
+	bit BIT_FLY_WARP, a
+	jr nz, .useFlyWarp
+	call LoadFontTilePatterns
+	ld hl, wStatusFlags4
+	set BIT_UNKNOWN_4_1, [hl]
+	xor a
+	ld [wActionResultOrTookBattleTurn], a
+	ret
+.useFlyWarp
+	call Func_1510
+	ld a, 1
+	ld [wActionResultOrTookBattleTurn], a
+	ret
+
+FieldMoveItemSurf:
+	ld b, 1 << BIT_SOULBADGE
+	call FieldMoveItemCheckBadge
+	ret c
+	farcall IsSurfingAllowed
+	ld hl, wStatusFlags1
+	bit BIT_SURF_ALLOWED, [hl]
+	res BIT_SURF_ALLOWED, [hl]
+	ret z
+	ld a, [wCurPartySpecies]
+	cp STARTER_PIKACHU
+	jr z, .surfingPikachu
+	ld a, $1
+	jr .gotSurfSprite
+.surfingPikachu
+	ld a, $2
+.gotSurfSprite
+	ld [wd472], a
 	ld a, [wCurItem]
 	push af
-.chooseMon
-	ld hl, wStringBuffer
-	ld de, wTempMoveNameBuffer
-	ld bc, 14
-	call CopyData ; save the move name because DisplayPartyMenu will overwrite it
-	ld a, $ff
-	ld [wUpdateSpritesEnabled], a
-	ld a, TMHM_PARTY_MENU
-	ld [wPartyMenuTypeOrMessageID], a
-	call DisplayPartyMenu
-	push af
-	ld hl, wTempMoveNameBuffer
-	ld de, wStringBuffer
-	ld bc, 14
-	call CopyData
-	pop af
-	jr nc, .checkIfAbleToLearnMove
-; if the player canceled teaching the move
-	pop af
-	pop af
-	call GBPalWhiteOutWithDelay3
-	call ClearSprites
-	call RunDefaultPaletteCommand
-	jp LoadScreenTilesFromBuffer1 ; restore saved screen
-.checkIfAbleToLearnMove
-	predef CanLearnTM ; check if the pokemon can learn the move
-	push bc
-	ld a, [wWhichPokemon]
-	ld hl, wPartyMonNicks
-	call GetPartyMonName
-	pop bc
-	ld a, c
-	and a ; can the pokemon learn the move?
-	jr nz, .checkIfAlreadyLearnedMove
-; if the pokemon can't learn the move
-	ld a, SFX_DENIED
-	call PlaySoundWaitForCurrent
-	ld hl, MonCannotLearnMachineMoveText
-	call PrintText
-	jr .chooseMon
-
-.checkIfAlreadyLearnedMove
-	callfar CheckIfMoveIsKnown ; check if the pokemon already knows the move
-	jr c, .chooseMon
-	predef LearnMove ; teach move
-	ld a, [wWhichPokemon]
-	ld d, a
+	ld a, SURFBOARD
+	ld [wCurItem], a
+	ld [wPseudoItemID], a
+	call ItemUseSurfboard
+	xor a
+	ld [wPseudoItemID], a
 	pop af
 	ld [wCurItem], a
-	pop af
-	ld [wWhichPokemon], a
-	ld a, b
-	and a
-	ret z
+	ret
 
-	ld a, [wWhichPokemon]
-	push af
-	ld a, d
-	ld [wWhichPokemon], a
-	callabd_ModifyPikachuHappiness PIKAHAPPY_USEDTMHM
-	callfar IsThisPartymonStarterPikachu_Party
-	jr nc, .notTeachingThunderboltOrThunderToPikachu
-	ld a, [wCurItem]
-	cp TM_THUNDERBOLT ; are we teaching thunderbolt to the player pikachu?
-	jr z, .teachingThunderboltOrThunderToPlayerPikachu
-	cp TM_THUNDER ; are we teaching thunder then?
-	jr nz, .notTeachingThunderboltOrThunderToPikachu
-.teachingThunderboltOrThunderToPlayerPikachu
-	ld a, $5
-	ld [wd49b], a
-	ld a, $85
-	ld [wPikachuMood], a
-.notTeachingThunderboltOrThunderToPikachu
-	pop af
-	ld [wWhichPokemon], a
-
-	ld a, [wCurItem]
-	call IsItemHM
+FieldMoveItemStrength:
+	ld b, 1 << BIT_RAINBOWBADGE
+	call FieldMoveItemCheckBadge
 	ret c
-	jp RemoveUsedItem
+	predef PrintStrengthText
+	ld a, 1
+	ld [wActionResultOrTookBattleTurn], a
+	ret
 
-BootedUpTMText:
-	text_far _BootedUpTMText
+FieldMoveItemFlash:
+	ld b, 1 << BIT_BOULDERBADGE
+	call FieldMoveItemCheckBadge
+	ret c
+	xor a
+	ld [wMapPalOffset], a
+	ld hl, FieldMoveItemFlashLightsAreaText
+	call PrintText
+	ld a, 1
+	ld [wActionResultOrTookBattleTurn], a
+	ret
+
+FieldMoveItemDig:
+	ld a, [wCurItem]
+	push af
+	ld a, ESCAPE_ROPE
+	ld [wCurItem], a
+	ld [wPseudoItemID], a
+	call ItemUseEscapeRope
+	xor a
+	ld [wPseudoItemID], a
+	pop af
+	ld [wCurItem], a
+	ret
+
+FieldMoveItemTeleport:
+	call CheckIfInOutsideMap
+	jr z, .canTeleport
+	ld hl, FieldMoveItemCannotUseTeleportNowText
+	jp ItemUseFailed
+.canTeleport
+	ld hl, FieldMoveItemWarpToLastPokemonCenterText
+	call PrintText
+	ld hl, wStatusFlags6
+	set BIT_FLY_WARP, [hl]
+	set BIT_ESCAPE_WARP, [hl]
+	call Func_1510
+	ld hl, wStatusFlags4
+	set BIT_UNKNOWN_4_1, [hl]
+	res BIT_NO_BATTLES, [hl]
+	ld c, 60
+	call DelayFrames
+	ld a, 1
+	ld [wActionResultOrTookBattleTurn], a
+	ret
+
+FieldMoveItemSoftboiled:
+	ld hl, wPartyMon1MaxHP
+	ld a, [hli]
+	ldh [hDividend], a
+	ld a, [hl]
+	ldh [hDividend + 1], a
+	ld a, 5
+	ldh [hDivisor], a
+	ld b, 2
+	call Divide
+	ld bc, wPartyMon1HP - wPartyMon1MaxHP
+	add hl, bc
+	ld a, [hld]
+	ld b, a
+	ldh a, [hQuotient + 3]
+	sub b
+	ld b, [hl]
+	ldh a, [hQuotient + 2]
+	sbc b
+	jr nc, .notHealthyEnough
+	ld a, [wCurItem]
+	push af
+	ld a, POTION
+	ld [wCurItem], a
+	ld [wPseudoItemID], a
+	call UseItem
+	xor a
+	ld [wPseudoItemID], a
+	pop af
+	ld [wCurItem], a
+	ret
+.notHealthyEnough
+	ld hl, FieldMoveItemNotHealthyEnoughText
+	jp ItemUseFailed
+
+FourMovesChallengeNoMachineText:
+	text_far _FourMovesChallengeNoMachineText
 	text_end
 
-BootedUpHMText:
-	text_far _BootedUpHMText
+FieldMoveItemNewBadgeRequiredText:
+	text_far _NewBadgeRequiredText
 	text_end
 
-TeachMachineMoveText:
-	text_far _TeachMachineMoveText
+FieldMoveItemCannotFlyHereText:
+	text_far _CannotFlyHereText
 	text_end
 
-MonCannotLearnMachineMoveText:
-	text_far _MonCannotLearnMachineMoveText
+FieldMoveItemFlashLightsAreaText:
+	text_far _FlashLightsAreaText
+	text_end
+
+FieldMoveItemCannotUseTeleportNowText:
+	text_far _CannotUseTeleportNowText
+	text_end
+
+FieldMoveItemWarpToLastPokemonCenterText:
+	text_far _WarpToLastPokemonCenterText
+	text_end
+
+FieldMoveItemNotHealthyEnoughText:
+	text_far _NotHealthyEnoughText
 	text_end
 
 PrintItemUseTextAndRemoveItem:

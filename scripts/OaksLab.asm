@@ -1044,6 +1044,7 @@ OaksLabPlayerReceivedMonText:
 	ld [wPokedexNum], a
 	ld [wCurPartySpecies], a
 	call AddPartyMon
+	callfar FourMovesChallengeStarterTutor
 	xor a
 	ld [wIsAStarter], a
 	ld [wStarterPokemon], a
